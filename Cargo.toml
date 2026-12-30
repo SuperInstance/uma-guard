@@ -1,0 +1,19 @@
+[package]
+name = "uma-guard"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.74"
+license = "MIT OR Apache-2.0"
+description = "Unified-memory allocation guard for Jetson-class SoCs: measured write-cliff budget (ok/throttle/refuse verdicts), zram-aware swap view, guarded MAP_NORESERVE mmap-pressure probe. Zero dependencies, std only, raw syscalls. Cliff constants measured on Jetson AGX Thor."
+repository = "https://github.com/SuperInstance/uma-guard"
+documentation = "https://docs.rs/uma-guard"
+readme = "README.md"
+keywords = ["jetson", "unified-memory", "oom", "mmap", "tegra"]
+categories = ["hardware-support", "development-tools::profiling", "memory-management"]
+
+[[bin]]
+name = "uma-guard"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 2
