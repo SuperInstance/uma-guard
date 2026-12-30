@@ -96,7 +96,23 @@ impl MemoryGuard {
     pub fn with_model(model: CliffModel) -> MemoryGuard { MemoryGuard { model } }
 
     /// Pure math against a known budget — what the unit tests pin down.
+    /// Hardware wording follows [`MemoryGuard::admit_against_hw`] with the
+    /// real device identity.
     pub fn admit_against(&self, b: &UmaBudget, requested_bytes: u64) -> Verdict {
+        self.admit_against_hw(b, requested_bytes, crate::hw::is_nvidia_tegra())
+    }
+
+    /// Same admission math with an injectable hardware identity
+    /// (`tegra = true` ⇔ NVIDIA Tegra/Jetson-class, the only platform where
+    /// this cliff has actually been measured). Kept public so downstream
+    /// tools and the regression tests can exercise both message paths.
+    ///
+    /// Honesty rule: Xid 109/31 loud-fault claims appear ONLY on Tegra —
+    /// on other hardware the cliff is an unvalidated envelope and the
+    /// stated risk is kernel OOM / loud faults in general, per
+    /// board-lane-2026-12-30 IMPROVEMENTS #2 (UNO Q witnessed Thor wording
+    /// printed on foreign hardware).
+    pub fn admit_against_hw(&self, b: &UmaBudget, requested_bytes: u64, tegra: bool) -> Verdict {
         if b.available_bytes == 0 {
             return Verdict::Refuse("MemAvailable is 0".into());
         }
@@ -105,9 +121,17 @@ impl MemoryGuard {
         if ratio < self.model.cliff_low {
             Verdict::Ok
         } else if ratio < self.model.cliff_high {
-            Verdict::Throttle(format!("write-degradation zone {r}: expect >>7x bandwidth collapse (Thor: 67.2->8.8 GB/s)"))
+            Verdict::Throttle(if tegra {
+                format!("write-degradation zone {r}: expect >>7x bandwidth collapse (Thor: 67.2->8.8 GB/s)")
+            } else {
+                format!("write-degradation zone {r}: unvalidated envelope — defaults are Jetson AGX Thor measurements (67.2->8.8 GB/s there); this hardware's cliff is unmeasured, run probe")
+            })
         } else {
-            Verdict::Refuse(format!("at/above cliff_high {r}: Thor faults LOUD at 1.000-1.057x (Xid 109/31), 0.906x already 20x degraded"))
+            Verdict::Refuse(if tegra {
+                format!("at/above cliff_high {r}: Thor faults LOUD at 1.000-1.057x (Xid 109/31), 0.906x already 20x degraded")
+            } else {
+                format!("at/above cliff_high {r}: unvalidated envelope — defaults are Jetson AGX Thor measurements; on THIS hardware expect kernel OOM kill or loud driver/GPU faults before silent corruption, exact cliff unmeasured here, run probe")
+            })
         }
     }
 
@@ -162,6 +186,36 @@ mod tests {
         assert_eq!(b.safe_ceiling_bytes, (100.0 * gib as f64 * 0.755) as u64);
         assert_eq!(b.hard_ceiling_bytes, (100.0 * gib as f64 * 0.906) as u64);
         assert_eq!(b.committed_estimate_bytes, 45 * 1024 * 1024 * KIB);
+    }
+
+    #[test]
+    fn refuse_wording_follows_hardware() {
+        // Board-lane IMPROVEMENTS #2 regression: Thor/Xid claims ONLY on Tegra.
+        let g = MemoryGuard::new();
+        let b = budget_with_available(100 * 1024 * 1024);
+        let oversub = 150 * 1024 * 1024 * KIB;
+        let on_thor = g.admit_against_hw(&b, oversub, true);
+        let on_other = g.admit_against_hw(&b, oversub, false);
+        let Verdict::Refuse(thor_msg) = on_thor else { panic!("expected refuse") };
+        let Verdict::Refuse(other_msg) = on_other else { panic!("expected refuse") };
+        assert!(thor_msg.contains("Xid 109/31"), "{thor_msg}");
+        assert!(thor_msg.contains("Thor faults LOUD"), "{thor_msg}");
+        assert!(!other_msg.contains("Xid"), "foreign hw must not claim Xid: {other_msg}");
+        assert!(!other_msg.contains("Thor faults"), "{other_msg}");
+        assert!(other_msg.contains("unvalidated envelope"), "{other_msg}");
+        assert!(other_msg.contains("kernel OOM"), "{other_msg}");
+        // Same split for the throttle band.
+        let mid = 80 * 1024 * 1024 * KIB;
+        let Verdict::Throttle(t_thor) = g.admit_against_hw(&b, mid, true) else { panic!() };
+        let Verdict::Throttle(t_other) = g.admit_against_hw(&b, mid, false) else { panic!() };
+        assert!(t_thor.contains("Thor: 67.2->8.8"), "{t_thor}");
+        assert!(t_other.contains("unvalidated envelope"), "{t_other}");
+        // Live path on this machine: verdict must match what detection says.
+        let live = g.admit(20 * 1024 * 1024 * 1024 * 1024); // absurdly large
+        if let Verdict::Refuse(msg) = &live {
+            let tegra = crate::hw::is_nvidia_tegra();
+            assert_eq!(msg.contains("Xid"), tegra, "live message vs detection: {msg} (tegra={tegra})");
+        }
     }
 
     #[test]

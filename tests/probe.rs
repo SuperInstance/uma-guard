@@ -15,7 +15,7 @@ fn probe_capped_64mib() {
             assert!(r.mapped_bytes <= 64 * MIB + 4096);
             assert!(r.touched_pages > 0);
             assert_eq!(r.touched_pages, r.mapped_bytes / 4096);
-            assert!(r.gbps_first > 0.0);
+            assert!(r.gib_s_first > 0.0);
             assert!(r.elapsed_s < 60.0);
         }
         Err(ProbeError::Unsupported) => {} // non-supported arch: fine in CI

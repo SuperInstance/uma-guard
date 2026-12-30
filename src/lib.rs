@@ -28,10 +28,12 @@
 //! defaults in production.
 
 pub mod guard;
+pub mod hw;
 pub mod meminfo;
 pub mod os;
 pub mod probe;
 
 pub use guard::{CliffModel, MemoryGuard, UmaBudget, Verdict};
+pub use hw::{is_nvidia_tegra, is_nvidia_tegra_at};
 pub use meminfo::{Meminfo, SwapDev};
 pub use probe::{ProbeError, ProbeOptions, ProbeReport, capped_target, probe};

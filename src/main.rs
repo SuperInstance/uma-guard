@@ -43,11 +43,15 @@ fn cmd_probe(max_gib: f64) -> i32 {
     match uma_guard::probe(&o) {
         Ok(r) => {
             println!("probe mapped={:.2}G touched_pages={} first={:.1} GiB/s last={:.1} GiB/s slowdown_at={} aborted={}",
-                gib(r.mapped_bytes), r.touched_pages, r.gbps_first, r.gbps_last,
+                gib(r.mapped_bytes), r.touched_pages, r.gib_s_first, r.gib_s_last,
                 match r.slowdown_at_bytes { Some(b) => format!("{:.2}G", gib(b)), None => "none".into() },
                 match &r.aborted { Some(a) => format!("{a:?}"), None => "none".into() });
-            println!("RESULT probe mapped_bytes={} touched_pages={} gbps_first={:.2} gbps_last={:.2} slowdown_at_bytes={} elapsed_s={:.2}",
-                r.mapped_bytes, r.touched_pages, r.gbps_first, r.gbps_last,
+            // gib_s_* is the honest unit (GiB/s). gbps_* repeats the same value
+            // for one release (0.1.0 compatibility, deprecated — removed in
+            // 0.2.0); it was never Gbit/s. See CHANGELOG 0.1.1.
+            println!("RESULT probe mapped_bytes={} touched_pages={} gib_s_first={:.2} gib_s_last={:.2} gbps_first={:.2} gbps_last={:.2} slowdown_at_bytes={} elapsed_s={:.2}",
+                r.mapped_bytes, r.touched_pages, r.gib_s_first, r.gib_s_last,
+                r.gib_s_first, r.gib_s_last,
                 r.slowdown_at_bytes.unwrap_or(0), r.elapsed_s);
             if r.slowdown_at_bytes.is_some() { 5 } else { 0 }
         }
@@ -77,16 +81,26 @@ fn parse_bytes(s: &str) -> Option<u64> {
 }
 
 fn usage() {
-    println!("uma-guard [status [--json] | admit BYTES | probe [--max-gib N] | watch N [ms]]");
-    println!("BYTES accept plain bytes or K/M/G suffixes. probe caps at min(requested, --max-gib, 50% MemAvailable).");
+    // Usage/IO errors exit 2 (box-state family convention, 0.1.1).
+    eprintln!("uma-guard [--version] [status [--json] | admit BYTES | probe [--max-gib N] | watch N [ms]]");
+    eprintln!("BYTES accept plain bytes or K/M/G suffixes. probe caps at min(requested, --max-gib, 50% MemAvailable).");
 }
 
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
+    // --version works standalone and on every subcommand invocation.
+    if a.iter().any(|s| s == "--version" || s == "-V") {
+        println!("uma-guard {}", env!("CARGO_PKG_VERSION"));
+        std::process::exit(0);
+    }
+    if a.iter().any(|s| s == "--help" || s == "-h") {
+        usage();
+        std::process::exit(0);
+    }
     let code = match a.first().map(String::as_str) {
         Some("status") => cmd_status(a.iter().any(|s| s == "--json")),
         Some("admit") => match a.get(1).and_then(|s| parse_bytes(s)) {
-            Some(b) => cmd_admit(b), None => { usage(); 1 } },
+            Some(b) => cmd_admit(b), None => { usage(); 2 } },
         Some("probe") => {
             let max = a.iter().position(|s| s == "--max-gib").and_then(|i| a.get(i + 1)).and_then(|s| s.parse::<f64>().ok())
                 .filter(|f| *f > 0.0 && *f <= 64.0).unwrap_or(2.0);
@@ -94,8 +108,8 @@ fn main() {
         }
         Some("watch") => match a.get(1).and_then(|s| s.parse::<u64>().ok()) {
             Some(n) if n > 0 => cmd_watch(n.min(10_000), a.get(2).and_then(|s| s.parse::<u64>().ok()).unwrap_or(1000)),
-            _ => { usage(); 1 } },
-        _ => { usage(); 1 }
+            _ => { usage(); 2 } },
+        _ => { usage(); 2 }
     };
     std::process::exit(code);
 }

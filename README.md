@@ -34,6 +34,9 @@ match g.admit(8 * 1024 * 1024 * 1024) {
 ## CLI
 
 ```console
+$ uma-guard --version
+uma-guard 0.1.1
+
 $ uma-guard status
 avail=36.0G total=122.7G safe_ceiling=27.2G (0.755x avail) cliff_high=32.6G (0.906x avail) swap_free=40.2G zram=16.0G committed=44.4G
 RESULT avail_bytes=37756121088 safe_ceiling_bytes=28505871421 hard_ceiling_bytes=34207045700 cliff_low=0.755 cliff_high=0.906 zram_bytes=17179867136
@@ -43,7 +46,11 @@ $ uma-guard probe --max-gib 2      # find THIS box's slowdown point (capped, saf
 ```
 
 `--json` emits the stable `uma-guard/v1` schema. `RESULT` lines are grep-friendly for CI,
-quest runners, and witness tapes (same convention as sibling crate `box-state`).
+quest runners, and witness tapes (same convention as sibling crate `box-state`). Probe
+bandwidth keys are **GiB/s** (`gib_s_first`/`gib_s_last`); the 0.1.0 `gbps_*` names read as
+Gbit/s and were always wrong — 0.1.1 emits the legacy keys alongside with identical values,
+dropped in 0.2.0. Exit codes: 0 ok · 2 usage/error (bare or unknown command → usage on
+stderr) · 3 throttle · 4 refuse · 5 probe slowdown observed.
 
 ## Safety model of `probe`
 
@@ -56,6 +63,8 @@ quest runners, and witness tapes (same convention as sibling crate `box-state`).
 ## Honest caveats
 
 - Cliff fractions are **one board's measurements** (AGX Thor, 128 GiB, zram + swapfile).
-  Re-measure on your hardware with `probe` before production use.
+  Re-measure on your hardware with `probe` before production use. On non-NVIDIA-Tegra
+  hardware (detected from the device tree / DMI, fails closed) the verdict reasons say
+  so — "unvalidated envelope" — instead of quoting Thor Xid numbers (0.1.1).
 - zram swap is compressed RAM — it is **not** spare capacity; the CLI shows it separately.
 - 0.1.0 is CUDA-free by design; cudaMallocManaged residency tracking is the 0.2.0 milestone.

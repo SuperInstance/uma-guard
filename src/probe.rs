@@ -17,8 +17,11 @@ pub struct ProbeReport {
     pub mapped_bytes: u64,
     pub touched_pages: u64,
     pub segments: Vec<ProbeSegment>,
-    pub gbps_first: f64,
-    pub gbps_last: f64,
+    /// Write bandwidth of the first timed segment, in **GiB/s** (0.1.1 rename;
+    /// 0.1.0 called this `gbps_first`, which reads as Gbit/s — it never was).
+    pub gib_s_first: f64,
+    /// Write bandwidth of the last timed segment, in **GiB/s** (see `gib_s_first`).
+    pub gib_s_last: f64,
     /// First segment end where bandwidth fell below slowdown_ratio * first, if any.
     pub slowdown_at_bytes: Option<u64>,
     pub aborted: Option<String>,
@@ -92,12 +95,23 @@ pub fn probe(o: &ProbeOptions) -> Result<ProbeReport, ProbeError> {
     unsafe { let _ = os::madvise(base, len as i64, os::MADV_DONTNEED); }
     unsafe { let _ = os::munmap(base, len as i64); }
 
-    let gbps_first = segs.first().map(|s| s.gib_per_s).unwrap_or(0.0);
-    let gbps_last = segs.last().map(|s| s.gib_per_s).unwrap_or(0.0);
-    let slowdown_at_bytes = segs.iter().find(|s| s.gib_per_s < o.slowdown_ratio * gbps_first)
+    let gib_s_first = segs.first().map(|s| s.gib_per_s).unwrap_or(0.0);
+    let gib_s_last = segs.last().map(|s| s.gib_per_s).unwrap_or(0.0);
+    let slowdown_at_bytes = segs.iter().find(|s| s.gib_per_s < o.slowdown_ratio * gib_s_first)
         .map(|s| s.end_bytes);
     Ok(ProbeReport { mapped_bytes: len, touched_pages: touched, segments: segs,
-        gbps_first, gbps_last, slowdown_at_bytes, aborted, elapsed_s: t0.elapsed().as_secs_f64() })
+        gib_s_first, gib_s_last, slowdown_at_bytes, aborted, elapsed_s: t0.elapsed().as_secs_f64() })
+}
+
+#[allow(deprecated)]
+impl ProbeReport {
+    /// Deprecated 0.1.0 alias of [`ProbeReport::gib_s_first`] — the value was
+    /// ALWAYS GiB/s, the name was wrong. Removed in 0.2.0.
+    #[deprecated(since = "0.1.1", note = "the value is GiB/s; use gib_s_first")]
+    pub fn gbps_first(&self) -> f64 { self.gib_s_first }
+    /// Deprecated 0.1.0 alias of [`ProbeReport::gib_s_last`] — see `gbps_first`.
+    #[deprecated(since = "0.1.1", note = "the value is GiB/s; use gib_s_last")]
+    pub fn gbps_last(&self) -> f64 { self.gib_s_last }
 }
 
 #[cfg(test)]
